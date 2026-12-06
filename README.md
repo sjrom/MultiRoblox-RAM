@@ -40,6 +40,9 @@ Because MultiRoblox extracts an unsigned helper (`RobloxNative.exe`) to manage R
 
 > 若首次啟動遇到 Windows Defender 誤判，程式內已內建 UAC 一鍵加入排除清單引導，無需手動輸入 PowerShell 指令。
 
+> **Tip — Running alongside the regular Roblox Player:** If you want to run a normal Roblox Player window alongside MultiRoblox, launch the regular desktop/browser Roblox Player **first**, then launch your other accounts from MultiRoblox. (Launching from MultiRoblox first will prevent the regular Roblox shortcut from opening a second window.)
+> 若需同時使用原本桌面的 Roblox Player 與 MultiRoblox，請**先開啟原本的 Roblox Player**，再由 MultiRoblox 啟動其他帳號。
+
 ---
 
 ## Features
@@ -70,7 +73,7 @@ Because MultiRoblox extracts an unsigned helper (`RobloxNative.exe`) to manage R
 - **Themes**: dark and accent color themes
 
 ### 🕹️ Anti-AFK
-- Keeps your running accounts active in the background (even when minimized or hidden) so they don't get disconnected for being idle after 20 minutes
+- Keeps accounts launched by MultiRoblox active in the background (even when minimized or hidden) so they don't get disconnected for being idle after 20 minutes, without affecting manually opened Roblox windows
 
 ### 📜 Logs
 - Built-in activity log with search (Ctrl+F)

@@ -459,6 +459,13 @@ async fn reapply_state(app: &AppHandle, state: &AppState, helper: &Arc<Helper>) 
     if !multi_instance {
         let _ = helper.request("mutex|off", DEFAULT_TIMEOUT).await;
     }
+    let csv = crate::native::controlled_pids_csv(state);
+    let afk_pids_cmd = if csv.is_empty() {
+        "afkpids".to_string()
+    } else {
+        format!("afkpids|{}", csv)
+    };
+    let _ = helper.request(&afk_pids_cmd, DEFAULT_TIMEOUT).await;
     if settings
         .get("antiAfk")
         .and_then(|v| v.as_bool())

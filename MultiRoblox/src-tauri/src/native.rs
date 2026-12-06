@@ -288,10 +288,37 @@ pub fn reset_state_for_wipe(state: &AppState) {
 // Runs on a background thread inside the one helper process. Toggling it is a
 // request, not a spawn/kill, so switching it on and off repeatedly can't leave
 // a stray process behind.
+pub fn controlled_pids_csv(state: &AppState) -> String {
+    state
+        .account_pids
+        .lock()
+        .unwrap()
+        .values()
+        .copied()
+        .filter(|&p| p > 0)
+        .map(|p| p.to_string())
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+pub async fn sync_antiafk_pids(app: &AppHandle, state: &AppState) {
+    if !cfg!(windows) {
+        return;
+    }
+    let csv = controlled_pids_csv(state);
+    let cmd = if csv.is_empty() {
+        "afkpids".to_string()
+    } else {
+        format!("afkpids|{}", csv)
+    };
+    let _ = crate::helper::call(app, state, &cmd, crate::helper::DEFAULT_TIMEOUT).await;
+}
+
 pub async fn start_antiafk(app: &AppHandle, state: &AppState) {
     if !cfg!(windows) {
         return;
     }
+    sync_antiafk_pids(app, state).await;
     let s = crate::settings::load_settings();
     let mut deadline = s
         .get("antiAfkInterval")
@@ -785,6 +812,7 @@ pub async fn kill_all_roblox(app: &AppHandle, state: &AppState) -> Value {
     state.account_pids.lock().unwrap().clear();
     state.manual_priority.lock().unwrap().clear();
     stop_watch_poll_if_idle(state);
+    sync_antiafk_pids(app, state).await;
 
     let notify = |app: &AppHandle, ids: &[String]| {
         for id in ids {
@@ -833,6 +861,7 @@ pub async fn kill_account_roblox(app: &AppHandle, state: &AppState, account_id: 
     state.miss_counts.lock().unwrap().remove(account_id);
     clear_manual_priority(state, account_id);
     stop_watch_poll_if_idle(state);
+    sync_antiafk_pids(app, state).await;
 
     let notify = |app: &AppHandle| {
         let _ = app.emit("roblox:closed", account_id);
@@ -1161,6 +1190,7 @@ pub async fn adopt_existing_instances(app: &AppHandle, state: &AppState) {
         crate::instance_labels::set_hidden(&sync_hidden_ids, true);
     }
     if !adopted_ids.is_empty() {
+        sync_antiafk_pids(app, state).await;
         start_watch_poll(app, app.clone());
         ensure_pid_watcher(app, state).await;
         for id in &adopted_ids {
@@ -1210,6 +1240,7 @@ async fn watch_tick(app: &AppHandle) {
     // seconds later. Re-adopt that replacement PID immediately (even inside the
     // launch grace window) so account_pids and instance-labels.json stay
     // pointed at the live client.
+    let mut handoff_updated = false;
     {
         const HANDOFF_WINDOW_100NS: u64 = 1_200_000_000; // 120s in FILETIME 100ns units
         let mut claimed_pids: std::collections::HashSet<u32> = state
@@ -1264,8 +1295,12 @@ async fn watch_tick(app: &AppHandle) {
                     .insert(account_id.clone(), *ready_at);
                 crate::instance_labels::remember(account_id, new_pid);
                 crate::window_positions::launched(&state, new_pid);
+                handoff_updated = true;
             }
         }
+    }
+    if handoff_updated {
+        sync_antiafk_pids(app, &state).await;
     }
 
     for (account_id, ready_at) in watched_snapshot {
@@ -1328,6 +1363,7 @@ async fn watch_tick(app: &AppHandle) {
         );
         state.account_pids.lock().unwrap().remove(account_id);
         clear_manual_priority(&state, account_id);
+        sync_antiafk_pids(app, &state).await;
         let _ = app.emit("roblox:closed", account_id);
         let close_settings = crate::settings::load_settings();
         apply_priority_policy(&state, &close_settings).await;
@@ -1900,6 +1936,7 @@ pub async fn do_launch(
                 crate::window_positions::launched(state, pid);
             }
             crate::instance_labels::remember(account_id, pid);
+            sync_antiafk_pids(app, state).await;
             // Fired the instant the process exists, not after the trailing
             // priority/bookkeeping work below or the JSON round-trip back to
             // the caller; that gap (small on its own, but stacked behind

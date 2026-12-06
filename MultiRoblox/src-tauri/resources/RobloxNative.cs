@@ -653,6 +653,19 @@ internal static class AntiAfk
     static readonly object _hiddenLock = new object();
     static readonly System.Collections.Generic.Dictionary<uint, IntPtr> _hiddenWindows = new System.Collections.Generic.Dictionary<uint, IntPtr>();
     static readonly System.Collections.Generic.Dictionary<uint, RECT> _savedRects = new System.Collections.Generic.Dictionary<uint, RECT>();
+    static readonly object _afkPidsLock = new object();
+    static System.Collections.Generic.HashSet<uint> _afkAllowedPids = new System.Collections.Generic.HashSet<uint>();
+
+    public static void SetAfkPids(string pidCsv)
+    {
+        var set = ParsePidSet(pidCsv);
+        lock (_afkPidsLock) { _afkAllowedPids = set; }
+    }
+
+    static System.Collections.Generic.HashSet<uint> SnapshotAfkPids()
+    {
+        lock (_afkPidsLock) { return new System.Collections.Generic.HashSet<uint>(_afkAllowedPids); }
+    }
 
     static System.Collections.Generic.HashSet<uint> ParsePidSet(string pidCsv)
     {
@@ -1006,10 +1019,14 @@ internal static class AntiAfk
         byte bVk = (byte)vk;
         byte bScan = (byte)MapVirtualKey((uint)vk, 0);
         // pid -> UTC time its idle timer last reset (launch or our tap).
-        // Seed any already-running instances with DateTime.MinValue so they get
+        // Seed any already-running controlled instances with DateTime.MinValue so they get
         // tapped on the first pass after MultiRoblox restarts or Anti-AFK turns on.
         var lastReset = new System.Collections.Generic.Dictionary<uint, DateTime>();
-        foreach (var pid in EnumRobloxWindows().Keys) lastReset[pid] = DateTime.MinValue;
+        var initialAllowed = SnapshotAfkPids();
+        foreach (var pid in EnumRobloxWindows().Keys)
+        {
+            if (initialAllowed.Contains(pid)) lastReset[pid] = DateTime.MinValue;
+        }
 
         while (true)
         {
@@ -1018,7 +1035,13 @@ internal static class AntiAfk
             if (stop == null) Thread.Sleep(15 * 1000);
             DateTime now = DateTime.UtcNow;
 
-            var windows = EnumRobloxWindows();
+            var allowed = SnapshotAfkPids();
+            var allWindows = EnumRobloxWindows();
+            var windows = new System.Collections.Generic.Dictionary<uint, IntPtr>();
+            foreach (var kv in allWindows)
+            {
+                if (allowed.Contains(kv.Key)) windows[kv.Key] = kv.Value;
+            }
             foreach (var w in windows.Values) EnsureOpaque(w);
 
             var gone = new System.Collections.Generic.List<uint>();
@@ -1458,6 +1481,14 @@ internal static class Daemon
                     if (p.Length > 2) int.TryParse(p[2], out ms);
                     if (ms <= 0) StopWatch();
                     else StartWatch(ms < 250 ? 250 : ms);
+                    Reply(id, "ok");
+                    break;
+                }
+
+                case "afkpids":
+                {
+                    string pidCsv = p.Length > 2 ? p[2] : "";
+                    AntiAfk.SetAfkPids(pidCsv);
                     Reply(id, "ok");
                     break;
                 }
